@@ -97,7 +97,11 @@
   .datahelp{font-size:13px;line-height:1.6}
   .datahelp ol{margin:6px 0 0;padding-left:20px}
 
-  body.hide-biz .bizonly, body.hide-rate .rateonly, body.hide-retail .retonly{display:none !important}
+  body.hide-biz .bizonly, body.hide-rate .rateonly, body.hide-retail .retonly, body.hide-jpy .jpyonly, body.hide-profit .profonly{display:none !important}
+  .inums .pjpy, .inums .pprof{font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .inums .pprof b, .bar .bsub b{font-weight:600}
+  .inums .pprof.minus b{color:var(--warn)}
+  .pjpy:empty, .pprof:empty{display:none}
 
   /* 下のシート（履歴・探す・選ぶ） */
   .sheet{display:none;position:fixed;inset:0;z-index:30;background:var(--tray);padding:0 14px calc(20px + env(safe-area-inset-bottom));padding-top:calc(16px + env(safe-area-inset-top));overflow-y:auto;-webkit-overflow-scrolling:touch}
@@ -139,6 +143,10 @@
   .bar{background:var(--bar-bg);color:var(--bar-fg);padding:13px 18px;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
   body:not(.pad-on) .bar{padding-bottom:calc(13px + env(safe-area-inset-bottom))}
   .bar .lbl{font-family:var(--serif);font-size:13px;letter-spacing:.12em;white-space:nowrap}
+  .bar .tot{display:flex;flex-direction:column;align-items:flex-end;min-width:0}
+  .bar .bsub{font-size:12px;opacity:.8;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bar .bsub span + span{margin-left:10px}
+  .bar .bsub .minus b{color:#FF9A85}
   .bar .val{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .pad{display:none;grid-template-columns:repeat(4,1fr);grid-auto-rows:52px;gap:6px;background:var(--slip);border-top:1px solid var(--rule);padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
   body.pad-on .pad{display:grid}
@@ -210,6 +218,9 @@
     <div class="seg"><span class="slabel">営業原価</span><div class="sbtns" id="segBiz"><button type="button" data-v="num">数字</button><button type="button" data-v="code">符帳</button><button type="button" data-v="hide">隠す</button></div></div>
     <div class="seg"><span class="slabel">掛け率</span><div class="sbtns" id="segRate"><button type="button" data-v="1">出す</button><button type="button" data-v="0">隠す</button></div></div>
     <div class="seg"><span class="slabel">上代</span><div class="sbtns" id="segRet"><button type="button" data-v="1">出す</button><button type="button" data-v="0">隠す</button></div></div>
+    <div class="seg"><span class="slabel">円の目安</span><div class="sbtns" id="segJpy"><button type="button" data-v="1">出す</button><button type="button" data-v="0">隠す</button></div></div>
+    <div class="seg"><span class="slabel">利益率</span><div class="sbtns" id="segProf"><button type="button" data-v="1">出す</button><button type="button" data-v="0">隠す</button></div></div>
+    <p class="note">円の目安：提案の金額が外国の通貨のとき、その下に「設定したレートで円にした金額」を小さく出します。利益率：その円の金額が営業原価より何％多いか（（提案の円 − 営業原価）÷ 営業原価）。</p>
   </section>
   <input type="file" id="file" hidden>
 </main>
@@ -241,7 +252,7 @@
 </div>
 
 <div id="dock">
-  <div class="bar"><span class="lbl" id="totLbl">合計</span><span class="val" id="total">—</span></div>
+  <div class="bar"><span class="lbl" id="totLbl">合計</span><span class="tot"><span class="val" id="total">—</span><span class="bsub"><span class="jpyonly" id="totJpy"></span><span class="profonly" id="totProf"></span></span></span></div>
   <div class="pad" id="pad">
     <button type="button" data-k="7">7</button>
     <button type="button" data-k="8">8</button>
@@ -280,7 +291,7 @@
   var normCode = function(c){ return String(c == null ? '' : c).replace(/\D/g, '').replace(/^0+/, ''); };
 
   var DATA = null, BY_ID = {}, BY_CODE = {};
-  var S = {base:'biz', rate:{biz:'', retail:''}, list:[], cur:'JPY', fx:{}, rmode:'floor', runit:'1', showBiz:'num', showRate:true, showRetail:true};
+  var S = {base:'biz', rate:{biz:'', retail:''}, list:[], cur:'JPY', fx:{}, rmode:'floor', runit:'1', showBiz:'num', showRate:true, showRetail:true, showJpy:true, showProfit:true};
 
   /* ---------- 保存（端末の中） ---------- */
   function saveState(){ try{ localStorage.setItem(KEY_STATE, JSON.stringify(S)); }catch(e){} }
@@ -323,6 +334,11 @@
       v = b.v * fb / ft * r; }
     return {v: roundV(v)};
   }
+  /* 提案の金額を円にする（設定したレート）。レートがなければ 0 */
+  function toJpy(v){ var f = fxOf(S.cur); return f ? v * f : 0; }
+  /* 営業原価からの利益率（％）。（提案の円 − 営業原価）÷ 営業原価 */
+  function profitOf(jpy, biz){ return jpy && biz ? (jpy - biz) / biz * 100 : null; }
+  function pctText(p){ return (p >= 0 ? '+' : '−') + Math.abs(p).toFixed(1) + '%'; }
   function money(v, cur){
     var u = num(S.runit);
     if (cur === 'JPY') return '¥' + v.toLocaleString('ja-JP', {maximumFractionDigits: 2});
@@ -345,6 +361,10 @@
     document.body.classList.toggle('hide-biz', S.showBiz === 'hide');
     document.body.classList.toggle('hide-rate', !S.showRate);
     document.body.classList.toggle('hide-retail', !S.showRetail);
+    document.body.classList.toggle('hide-jpy', !S.showJpy);
+    document.body.classList.toggle('hide-profit', !S.showProfit);
+    each($('segJpy').children, function(b){ b.classList.toggle('on', b.dataset.v === (S.showJpy ? '1' : '0')); });
+    each($('segProf').children, function(b){ b.classList.toggle('on', b.dataset.v === (S.showProfit ? '1' : '0')); });
     each($('baseModes').children, function(b){ b.classList.toggle('on', b.dataset.b === S.base); });
     each($('segBiz').children, function(b){ b.classList.toggle('on', b.dataset.v === S.showBiz); });
     each($('segRate').children, function(b){ b.classList.toggle('on', b.dataset.v === (S.showRate ? '1' : '0')); });
@@ -382,7 +402,7 @@
           (S.showBiz === 'num' ? '<span class="cell bizonly"><em>営業原価</em><span class="v">' + (num(it.biz) ? yen(it.biz) : '—') + '</span></span>' : '') +
           '<span class="cell retonly"><em>上代</em><span class="v">' + retailText(it) + '</span></span>' +
           '<span class="cell rcell rateonly"><em>掛け率</em><input type="text" class="kf" data-f="ir" data-id="' + esc(li.id) + '"></span>' +
-          '<span class="cell pcell"><em>提案</em><span class="price"></span></span>' +
+          '<span class="cell pcell"><em>提案</em><span class="price"></span><span class="pjpy jpyonly"></span><span class="pprof profonly"></span></span>' +
         '</div></div>';
     }).join('');
     flashId = '';
@@ -397,7 +417,7 @@
     if (act) { var el = findKey(act); if (el) focusField(el, true); else closePad(); }
   }
   function update(){
-    var tot = 0, n = 0, errs = [], none = 0;
+    var tot = 0, n = 0, errs = [], none = 0, tJ = 0, tJb = 0, tB = 0;
     each($('list').querySelectorAll('.irow'), function(row){
       var li = liOf(row.dataset.id); if (!li) return;
       var inp = row.querySelector('input.kf');
@@ -406,7 +426,17 @@
       var p = priceOf(li), pe = row.querySelector('.price');
       if (p.err){ pe.textContent = p.err; pe.classList.add('ng'); if (errs.indexOf(p.err) < 0) errs.push(p.err); none++; }
       else { pe.textContent = money(p.v, S.cur); pe.classList.remove('ng'); tot += p.v; n++; }
+      var it = BY_ID[li.id] || {}, jpy = p.err ? 0 : toJpy(p.v), biz = num(it.biz), pr = profitOf(jpy, biz);
+      var je = row.querySelector('.pjpy'), fe = row.querySelector('.pprof');
+      je.textContent = jpy && S.cur !== 'JPY' ? '≈ ' + yen(jpy) : '';
+      fe.innerHTML = pr === null ? (p.err ? '' : '利益 —') : '利益 <b>' + pctText(pr) + '</b>';
+      fe.classList.toggle('minus', pr !== null && pr < 0);
+      if (jpy){ tJ += jpy; if (biz){ tJb += jpy; tB += biz; } }
     });
+    var tp = profitOf(tJb, tB);
+    $('totJpy').textContent = tJ && S.cur !== 'JPY' ? '≈ ' + yen(tJ) : '';
+    $('totProf').innerHTML = tp === null ? '' : '利益 <b>' + pctText(tp) + '</b>';
+    $('totProf').classList.toggle('minus', tp !== null && tp < 0);
     tot = Math.round(tot * 100) / 100;
     $('totLbl').textContent = '合計（' + n + ' 点）';
     $('total').textContent = n ? money(tot, S.cur) : '—';
@@ -533,6 +563,8 @@
   seg('segBiz', function(v){ S.showBiz = v; });
   seg('segRate', function(v){ S.showRate = v === '1'; });
   seg('segRet', function(v){ S.showRetail = v === '1'; });
+  seg('segJpy', function(v){ S.showJpy = v === '1'; });
+  seg('segProf', function(v){ S.showProfit = v === '1'; });
 
   /* ---------- データを読み込む ---------- */
   function pickFile(){ closePad(); $('file').value = ''; $('file').click(); }
@@ -709,7 +741,7 @@
   document.addEventListener('visibilitychange', function(){ if (document.hidden && cam.stream) closeCam(); });
 
   /* ---------- テスト用 ---------- */
-  window.__teian = {S: S, priceOf: priceOf, addByCode: addByCode, data: function(){ return DATA; }, copyText: copyText, render: render, cam: cam};
+  window.__teian = {S: S, priceOf: priceOf, toJpy: toJpy, addByCode: addByCode, data: function(){ return DATA; }, copyText: copyText, render: render, cam: cam};
 
   loadState(); loadData();
   if (DATA) S.list = S.list.filter(function(li){ return BY_ID[li.id]; });
